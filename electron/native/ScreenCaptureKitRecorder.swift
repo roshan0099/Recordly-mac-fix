@@ -27,9 +27,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var microphoneOnlyWriter: AVAssetWriter?
 	private var microphoneOnlyInput: AVAssetWriterInput?
 	private var stream: SCStream?
-	private var firstSampleTime: CMTime = .zero
-	private var firstSystemAudioSampleTime: CMTime?
-	private var firstMicrophoneSampleTime: CMTime?
+	private var sessionStartHostTime: CMTime?
 	private var lastSampleBuffer: CMSampleBuffer?
 	private var lastVideoPresentationTime: CMTime = .zero
 	private var lastVideoDuration: CMTime = .zero
@@ -45,7 +43,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var trackedWindowId: UInt32?
 	private var windowValidationTask: Task<Void, Never>?
 	private var inlineAudioInput: AVAssetWriterInput?
-	private var firstInlineAudioSampleTime: CMTime?
 	private var capturesSystemAudio = false
 	private var capturesMicrophone = false
 	private var writesSystemAudioToSeparateTrack = false
@@ -145,8 +142,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		let outputFileType: AVFileType = destinationURL.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
 		assetWriter = try AVAssetWriter(url: destinationURL, fileType: outputFileType)
 		microphoneOutputURL = nil
-		firstSystemAudioSampleTime = nil
-		firstMicrophoneSampleTime = nil
+		sessionStartHostTime = nil
 
 		guard let assistant = AVOutputSettingsAssistant(preset: .preset3840x2160) else {
 			throw NSError(domain: "RecordlyCapture", code: 5, userInfo: [NSLocalizedDescriptionKey: "Unable to create output settings assistant"])
@@ -267,7 +263,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		pendingResumeAdjustment = false
 		accumulatedPausedDuration = .zero
 		frameCount = 0
-		firstSampleTime = .zero
+		sessionStartHostTime = nil
 		lastVideoPresentationTime = .zero
 		lastVideoDuration = .zero
 		startWindowValidationIfNeeded()
@@ -311,10 +307,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 			guard let videoInput = videoInput, videoInput.isReadyForMoreMediaData else { return }
 
-			if firstSampleTime == .zero {
-				firstSampleTime = sampleBuffer.presentationTimeStamp
-			}
-
 			lastSampleBuffer = sampleBuffer
 			let timing = CMSampleTimingInfo(duration: sampleBuffer.duration, presentationTimeStamp: presentationTime, decodeTimeStamp: sampleBuffer.decodeTimeStamp)
 			if let retimedSampleBuffer = try? CMSampleBuffer(copying: sampleBuffer, withNewTiming: [timing]) {
@@ -328,21 +320,21 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 		if outputType == .audio {
 			guard let systemAudioInput else { return }
-			appendAudioSampleBuffer(sampleBuffer, to: systemAudioInput, firstSampleTime: &firstSystemAudioSampleTime, presentationTime: presentationTime)
+			appendAudioSampleBuffer(sampleBuffer, to: systemAudioInput, presentationTime: presentationTime)
 			// Also write system audio to the inline video track
 			if let inlineAudioInput, inlineAudioInput.isReadyForMoreMediaData {
-				appendAudioSampleBuffer(sampleBuffer, to: inlineAudioInput, firstSampleTime: &firstInlineAudioSampleTime, presentationTime: presentationTime)
+				appendAudioSampleBuffer(sampleBuffer, to: inlineAudioInput, presentationTime: presentationTime)
 			}
 			return
 		}
 
 		if outputType.rawValue == microphoneOutputTypeRawValue {
 			if let microphoneOnlyInput {
-				appendAudioSampleBuffer(sampleBuffer, to: microphoneOnlyInput, firstSampleTime: &firstMicrophoneSampleTime, presentationTime: presentationTime)
+				appendAudioSampleBuffer(sampleBuffer, to: microphoneOnlyInput, presentationTime: presentationTime)
 			}
 			// Write mic to inline video track only if there's no system audio (avoids double-writing)
 			if !capturesSystemAudio, let inlineAudioInput, inlineAudioInput.isReadyForMoreMediaData {
-				appendAudioSampleBuffer(sampleBuffer, to: inlineAudioInput, firstSampleTime: &firstInlineAudioSampleTime, presentationTime: presentationTime)
+				appendAudioSampleBuffer(sampleBuffer, to: inlineAudioInput, presentationTime: presentationTime)
 			}
 			return
 		}
@@ -370,15 +362,18 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 		stream = nil
 
+		var sessionEndTime: CMTime = .zero
+
 		if let originalBuffer = lastSampleBuffer, let videoInput = videoInput {
 			let additionalTime = lastVideoPresentationTime + frameDuration(for: originalBuffer)
 			let timing = CMSampleTimingInfo(duration: originalBuffer.duration, presentationTimeStamp: additionalTime, decodeTimeStamp: originalBuffer.decodeTimeStamp)
 			if let additionalSampleBuffer = try? CMSampleBuffer(copying: originalBuffer, withNewTiming: [timing]) {
 				videoInput.append(additionalSampleBuffer)
 			}
+			sessionEndTime = additionalTime
 		}
 
-		assetWriter?.endSession(atSourceTime: lastSampleBuffer?.presentationTimeStamp ?? .zero)
+		assetWriter?.endSession(atSourceTime: sessionEndTime)
 		videoInput?.markAsFinished()
 		inlineAudioInput?.markAsFinished()
 		await assetWriter?.finishWriting()
@@ -400,10 +395,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		outputURL = nil
 		microphoneOutputURL = nil
 		sessionStarted = false
-		firstSampleTime = .zero
-		firstSystemAudioSampleTime = nil
-		firstMicrophoneSampleTime = nil
-		firstInlineAudioSampleTime = nil
+		sessionStartHostTime = nil
 		lastSampleBuffer = nil
 		lastVideoPresentationTime = .zero
 		lastVideoDuration = .zero
@@ -434,14 +426,11 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			pendingResumeAdjustment = false
 		}
 
-		if outputType == .screen {
-			if firstSampleTime == .zero {
-				firstSampleTime = sampleTime
-			}
-			return max(.zero, sampleTime - firstSampleTime - accumulatedPausedDuration)
+		if sessionStartHostTime == nil {
+			sessionStartHostTime = sampleTime
 		}
 
-		return sampleTime - accumulatedPausedDuration
+		return max(.zero, sampleTime - sessionStartHostTime! - accumulatedPausedDuration)
 	}
 
 	private func frameDuration(for sampleBuffer: CMSampleBuffer) -> CMTime {
@@ -456,16 +445,10 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		return CMTime(value: 1, timescale: CMTimeScale(targetCaptureFPS))
 	}
 
-	private func appendAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput, firstSampleTime: inout CMTime?, presentationTime: CMTime) {
+	private func appendAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput, presentationTime: CMTime) {
 		guard input.isReadyForMoreMediaData else { return }
 
-		if firstSampleTime == nil {
-			firstSampleTime = presentationTime
-		}
-
-		guard let firstSampleTime else { return }
-		let relativePresentationTime = max(.zero, presentationTime - firstSampleTime)
-		let timing = CMSampleTimingInfo(duration: sampleBuffer.duration, presentationTimeStamp: relativePresentationTime, decodeTimeStamp: sampleBuffer.decodeTimeStamp)
+		let timing = CMSampleTimingInfo(duration: sampleBuffer.duration, presentationTimeStamp: presentationTime, decodeTimeStamp: sampleBuffer.decodeTimeStamp)
 		if let retimedSampleBuffer = try? CMSampleBuffer(copying: sampleBuffer, withNewTiming: [timing]) {
 			input.append(retimedSampleBuffer)
 		}

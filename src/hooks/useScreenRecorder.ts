@@ -18,7 +18,6 @@ const HIGH_FRAME_RATE_BOOST = 1.7;
 const DEFAULT_WIDTH = 1920;
 const DEFAULT_HEIGHT = 1080;
 const CODEC_ALIGNMENT = 2;
-const RECORDER_TIMESLICE_MS = 1000;
 const BITS_PER_MEGABIT = 1_000_000;
 const MIN_FRAME_RATE = 30;
 const CHROME_MEDIA_SOURCE = "desktop";
@@ -464,7 +463,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
       };
 
       webcamStartTime.current = Date.now();
-      recorder.start(RECORDER_TIMESLICE_MS);
+      recorder.start();
     } catch (error) {
       console.warn("Failed to start webcam recording; continuing without webcam layer:", error);
       resolvedWebcamPath.current = null;
@@ -1004,7 +1003,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
       webcamTimeOffsetMs.current = webcamStartTime.current === null
         ? 0
         : webcamStartTime.current - mainStartedAt;
-      recorder.start(RECORDER_TIMESLICE_MS);
+      recorder.start();
       setRecording(true);
       window.electronAPI?.setRecordingState(true);
     } catch (error) {

@@ -946,8 +946,9 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
         return;
       }
 
+      const rawTargetTime = currentTime - (webcam.timeOffsetMs ?? 0) / 1000;
       const targetTime = clampMediaTimeToDuration(
-        currentTime,
+        Math.max(0, rawTargetTime),
         Number.isFinite(webcamVideo.duration) ? webcamVideo.duration : null,
       );
 

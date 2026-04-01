@@ -727,7 +727,8 @@ export class FrameRenderer {
     this.currentVideoTime = timestamp / 1000000;
 
     if (this.webcamForwardFrameSource || this.webcamVideoElement) {
-      const targetTime = Math.max(0, this.currentVideoTime);
+      const rawTargetTime = this.currentVideoTime - (this.config.webcam?.timeOffsetMs ?? 0) / 1000;
+      const targetTime = Math.max(0, rawTargetTime);
       await this.syncWebcamFrame(targetTime);
     }
 
