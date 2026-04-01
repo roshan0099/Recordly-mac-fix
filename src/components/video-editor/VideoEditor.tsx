@@ -1130,6 +1130,7 @@ export default function VideoEditor() {
 				await window.electronAPI.setCurrentRecordingSession?.({
 					videoPath: sourcePath,
 					webcamPath: normalizedEditor.webcam.sourcePath,
+					timeOffsetMs: normalizedEditor.webcam.timeOffsetMs,
 				});
 			} else {
 				await window.electronAPI.setCurrentVideoPath(sourcePath);
@@ -1230,7 +1231,7 @@ export default function VideoEditor() {
 	}, [currentPersistedEditorState, currentSourcePath]);
 
 	const syncRecordingSessionWebcam = useCallback(
-		async (webcamPath: string | null) => {
+		async (webcamPath: string | null, timeOffsetMs: number = webcam.timeOffsetMs) => {
 			if (!currentSourcePath || !window.electronAPI.setCurrentRecordingSession) {
 				return;
 			}
@@ -1238,17 +1239,19 @@ export default function VideoEditor() {
 			await window.electronAPI.setCurrentRecordingSession({
 				videoPath: currentSourcePath,
 				webcamPath,
+				timeOffsetMs,
 			});
 		},
-		[currentSourcePath],
+		[currentSourcePath, webcam.timeOffsetMs],
 	);
 
 	const syncActiveVideoSource = useCallback(
-		async (sourcePath: string, webcamPath?: string | null) => {
+		async (sourcePath: string, webcamPath?: string | null, timeOffsetMs?: number) => {
 			if (webcamPath) {
 				await window.electronAPI.setCurrentRecordingSession?.({
 					videoPath: sourcePath,
 					webcamPath,
+					timeOffsetMs,
 				});
 				return;
 			}
@@ -1270,9 +1273,9 @@ export default function VideoEditor() {
 			sourcePath: result.path ?? null,
 		}));
 
-		await syncRecordingSessionWebcam(result.path);
+		await syncRecordingSessionWebcam(result.path, webcam.timeOffsetMs);
 		toast.success(t("settings.effects.webcamFootageAdded"));
-	}, [syncRecordingSessionWebcam, t]);
+	}, [syncRecordingSessionWebcam, t, webcam.timeOffsetMs]);
 
 	const handleClearWebcam = useCallback(async () => {
 		setWebcam((prev) => ({
@@ -1352,6 +1355,10 @@ export default function VideoEditor() {
 						...prev,
 						enabled: Boolean(sessionResult.session?.webcamPath),
 						sourcePath: sessionResult.session?.webcamPath ?? null,
+						timeOffsetMs:
+							typeof sessionResult.session?.timeOffsetMs === "number"
+								? Math.round(sessionResult.session.timeOffsetMs)
+								: DEFAULT_WEBCAM_OVERLAY.timeOffsetMs,
 					}));
 					return;
 				}
@@ -1369,6 +1376,7 @@ export default function VideoEditor() {
 						...prev,
 						enabled: false,
 						sourcePath: null,
+						timeOffsetMs: DEFAULT_WEBCAM_OVERLAY.timeOffsetMs,
 					}));
 				} else {
 					setError("No video to load. Please record or select a video.");
@@ -1581,7 +1589,7 @@ export default function VideoEditor() {
 			setVideoPath(toFileUrl(sourcePath));
 		}
 
-		await syncActiveVideoSource(sourcePath, webcam.sourcePath ?? null);
+		await syncActiveVideoSource(sourcePath, webcam.sourcePath ?? null, webcam.timeOffsetMs);
 
 		if (!whisperModelPath) {
 			toast.error("Select a Whisper model or download the small model first");

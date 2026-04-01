@@ -162,6 +162,10 @@ export class FrameRenderer {
   private lastSyncedWebcamTime: number | null = null;
   private cleanupWebcamSource: (() => void) | null = null;
 
+  private getWebcamTimelineTime(mainTimelineTime: number): number {
+    return Math.max(0, mainTimelineTime - (this.config.webcam?.timeOffsetMs ?? 0) / 1000);
+  }
+
   constructor(config: FrameRenderConfig) {
     this.config = config;
     this.animationState = createAnimationState();
@@ -727,7 +731,7 @@ export class FrameRenderer {
     this.currentVideoTime = timestamp / 1000000;
 
     if (this.webcamForwardFrameSource || this.webcamVideoElement) {
-      const targetTime = Math.max(0, this.currentVideoTime);
+      const targetTime = this.getWebcamTimelineTime(this.currentVideoTime);
       await this.syncWebcamFrame(targetTime);
     }
 
@@ -1169,13 +1173,13 @@ export class FrameRenderer {
     const canRefreshCache =
       hasLiveWebcamFrame &&
       this.lastSyncedWebcamTime !== null &&
-      Math.abs(this.lastSyncedWebcamTime - this.currentVideoTime) <= 0.02 &&
+      Math.abs(this.lastSyncedWebcamTime - this.getWebcamTimelineTime(this.currentVideoTime)) <= 0.02 &&
       (webcamDecodedFrame
         ? true
         : Boolean(
             webcamVideo &&
               !webcamVideo.seeking &&
-              Math.abs(webcamVideo.currentTime - this.currentVideoTime) <= 0.02 &&
+              Math.abs(webcamVideo.currentTime - this.getWebcamTimelineTime(this.currentVideoTime)) <= 0.02 &&
               webcamVideo.videoWidth > 0 &&
               webcamVideo.videoHeight > 0,
           ));

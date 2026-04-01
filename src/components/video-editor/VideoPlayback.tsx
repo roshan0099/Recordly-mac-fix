@@ -946,9 +946,11 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
         return;
       }
 
+      const webcamOffsetSeconds = (webcam.timeOffsetMs ?? 0) / 1000;
+      const webcamDuration = Number.isFinite(webcamVideo.duration) ? webcamVideo.duration : null;
       const targetTime = clampMediaTimeToDuration(
-        currentTime,
-        Number.isFinite(webcamVideo.duration) ? webcamVideo.duration : null,
+        currentTime - webcamOffsetSeconds,
+        webcamDuration,
       );
 
       const activeSpeedRegion = speedRegionsRef.current.find(
@@ -962,7 +964,7 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
       const previousTimelineTime = lastWebcamSyncTimeRef.current;
       const timelineJumped =
         previousTimelineTime === null || Math.abs(targetTime - previousTimelineTime) > 0.25;
-      const driftThreshold = isPlaying ? 0.35 : 0.01;
+      const driftThreshold = isPlaying ? 0.45 : 0.01;
       if (timelineJumped || Math.abs(webcamVideo.currentTime - targetTime) > driftThreshold) {
         try {
           webcamVideo.currentTime = targetTime;
@@ -971,13 +973,24 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
         }
       }
 
+      const nearEndOfWebcam =
+        webcamDuration !== null && targetTime >= Math.max(0, webcamDuration - 0.02);
+
       if (isPlaying) {
-        const playPromise = webcamVideo.play();
-        if (playPromise) {
-          playPromise.catch(() => {});
+        if (nearEndOfWebcam) {
+          if (!webcamVideo.paused) {
+            webcamVideo.pause();
+          }
+        } else if (webcamVideo.paused) {
+          const playPromise = webcamVideo.play();
+          if (playPromise) {
+            playPromise.catch(() => {});
+          }
         }
       } else {
-        webcamVideo.pause();
+        if (!webcamVideo.paused) {
+          webcamVideo.pause();
+        }
       }
 
       lastWebcamSyncTimeRef.current = targetTime;

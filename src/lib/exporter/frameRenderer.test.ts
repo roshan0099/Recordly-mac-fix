@@ -238,6 +238,23 @@ describe('FrameRenderer webcam export path', () => {
     expect(renderer.webcamSeekPromise).toBeNull();
   });
 
+  it('maps main timeline time to webcam timeline using positive offsets', () => {
+    const renderer = createRenderer() as any;
+    renderer.config.webcam.timeOffsetMs = 250;
+
+    expect(renderer.getWebcamTimelineTime(0)).toBe(0);
+    expect(renderer.getWebcamTimelineTime(0.25)).toBe(0);
+    expect(renderer.getWebcamTimelineTime(2)).toBe(1.75);
+  });
+
+  it('maps main timeline time to webcam timeline using negative offsets', () => {
+    const renderer = createRenderer() as any;
+    renderer.config.webcam.timeOffsetMs = -200;
+
+    expect(renderer.getWebcamTimelineTime(0)).toBe(0.2);
+    expect(renderer.getWebcamTimelineTime(2)).toBe(2.2);
+  });
+
   it('falls back to animation frame when requestVideoFrameCallback does not fire', async () => {
     const renderer = createRenderer() as any;
     const webcamVideo = new FakeVideoElement({ duration: 4.5, currentTime: 0.25 }) as FakeVideoElement & {

@@ -2378,8 +2378,9 @@ async function muxNativeMacRecordingWithAudio(
   const args = availableAudioInputs.length === 2
     ? [
         '-y',
+        '-copyts',
         ...inputs,
-        '-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[aout]',
+        '-filter_complex', '[1:a]aresample=async=1:first_pts=0[a1];[2:a]aresample=async=1:first_pts=0[a2];[a1][a2]amix=inputs=2:duration=longest:normalize=0[aout]',
         '-map', '0:v:0',
         '-map', '[aout]',
         '-c:v', 'copy',
@@ -2390,11 +2391,12 @@ async function muxNativeMacRecordingWithAudio(
       ]
     : [
         '-y',
+        '-copyts',
         ...inputs,
         '-map', '0:v:0',
         '-map', '1:a:0',
         '-c:v', 'copy',
-        '-c:a', 'aac',
+        '-c:a', 'copy',
         '-b:a', '192k',
         '-shortest',
         mixedOutputPath,
